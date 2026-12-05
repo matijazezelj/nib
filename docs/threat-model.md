@@ -47,7 +47,7 @@ NIB runs with elevated privileges:
 
 | Component | Privileges | Risk |
 |-----------|-----------|------|
-| Suricata | `network_mode: host`, `NET_ADMIN`, `NET_RAW`, `SYS_NICE` | Can see all network traffic on the host |
+| Suricata | `network_mode: host`; starts as root with `NET_ADMIN`, `NET_RAW`, `SYS_NICE`, `SETUID`, `SETGID`, `SETPCAP`, `DAC_OVERRIDE`, then runs as user `suricata` with `NET_ADMIN`, `NET_RAW`, `SYS_NICE` | Can see all network traffic on the host |
 | Firewall Bouncer | `network_mode: host`, `NET_ADMIN`, `NET_RAW` | Can modify iptables rules on the host |
 | CrowdSec Engine | Network access to LAPI port | Controls blocking decisions |
 
@@ -63,7 +63,7 @@ NIB runs with elevated privileges:
 
 | Container | Capabilities | Why |
 |-----------|-------------|-----|
-| nib-suricata | `NET_ADMIN`, `NET_RAW`, `SYS_NICE` | AF_PACKET capture, interface config, thread priority |
+| nib-suricata | Start: `NET_ADMIN`, `NET_RAW`, `SYS_NICE`, `SETUID`, `SETGID`, `SETPCAP`, `DAC_OVERRIDE`. Running (user `suricata`): `NET_ADMIN`, `NET_RAW`, `SYS_NICE` | AF_PACKET capture, interface config, thread priority; the extra start-up capabilities are only used to switch to the `suricata` user and are gone once it runs |
 | nib-bouncer-firewall | `NET_ADMIN`, `NET_RAW` | iptables rule manipulation |
 | nib-crowdsec | none | Runs unprivileged (reads logs, serves API) |
 | nib-victorialogs | none | Runs unprivileged (log storage) |
@@ -71,9 +71,13 @@ NIB runs with elevated privileges:
 | nib-grafana | none | Runs unprivileged (dashboards) |
 
 - Non-host-network containers run `read_only: true` with explicit `tmpfs` mounts
-- VictoriaLogs and CrowdSec API bind to `127.0.0.1` by default
+- VictoriaLogs, CrowdSec API and Grafana (`GRAFANA_BIND`) bind to `127.0.0.1` by default
 - Grafana has anonymous access and sign-up disabled
 - CrowdSec bouncers authenticate via API key
+
+### Optional: MCP endpoint (nib-mcp)
+
+`make install-mcp` adds a read-only MCP endpoint (`nib-mcp`, `127.0.0.1:3031`, bearer token) for AI agents; see [hib-integration.md](hib-integration.md). Whoever holds the token can read alerts, DNS/TLS/flow metadata and CrowdSec bans. The token is stored in `mcp/secrets/mcp.env`; treat it like a credential. hib's daemon guards results before a model sees them. It is not installed by default; keep it on loopback and remove it with `make uninstall-mcp` if unused.
 
 ### Additional recommendations
 - Run NIB on a dedicated host or VM when possible

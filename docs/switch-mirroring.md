@@ -92,7 +92,6 @@ NIB includes an Omada sync script that pushes CrowdSec decisions to Omada-manage
 ```bash
 # In .env
 BOUNCER_MODE=sensor
-ROUTER_TYPE=omada
 OMADA_URL=https://192.168.1.10:8043
 OMADA_USER=admin
 OMADA_PASS=your-password
@@ -111,13 +110,13 @@ make add-router-bouncer
 
 ```bash
 # Dry run - shows what would be synced
-python3 scripts/omada-sync.py --dry-run
+make omada-sync-dry-run
 
 # One-shot sync
-python3 scripts/omada-sync.py
+make omada-sync
 
 # Continuous sync (daemon)
-python3 scripts/omada-sync.py --daemon
+make omada-sync-daemon
 ```
 
 **Step 4: Create ACL rule in Omada**
@@ -279,8 +278,7 @@ make restart
 
 ```bash
 # Check Suricata sees packets
-make shell-suricata
-suricatasc -c "iface-stat default"
+make capture-stats
 
 # Should show packet counts increasing
 # "drop" should stay near 0 (otherwise your hardware can't keep up)

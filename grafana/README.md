@@ -13,13 +13,15 @@ Pre-configured dashboards for Suricata network events and CrowdSec threat respon
 | Dashboard | Description |
 |-----------|-------------|
 | **Network Security Overview** | Alert timeline, top signatures, source/dest IPs, alert categories |
-| **DNS Analysis** | Query volume, top domains, NXDOMAIN tracking, DNS client activity |
-| **TLS & Fingerprints** | TLS versions, JA3/JA4 fingerprints, SNI analysis, certificate issues |
-| **CrowdSec Decisions** | Blocked vs allowed, banned IPs, blocked signatures |
+| **DNS Analysis** | Query volume, top domains, NXDOMAIN tracking, DNS client activity (queries only, `dns.type:=query`; fields `dns.rrname`/`dns.rrtype`; NXDOMAIN via `dns.rcode`) |
+| **TLS & Fingerprints** | TLS versions, JA3 and JA4 fingerprints, SNI, server certificates (issuer / subject) |
+| **CrowdSec Decisions** | Suricata alert actions (allowed/blocked), severity, top sources and signatures |
+
+In IDS mode the "blocked" action stays empty; list live bans with `make decisions`. With `PRIVACY_MODE=alerts-only` the Overview's DNS/TLS/HTTP count tiles are empty.
 
 ## Access
 
-Default URL: `http://localhost:3001`
+Default URL: `http://localhost:3001`. Grafana binds to `127.0.0.1` by default (`GRAFANA_BIND`).
 
 - Username: `admin`
 - Password: Set in `.env` as `GRAFANA_ADMIN_PASSWORD` (auto-generated on install)

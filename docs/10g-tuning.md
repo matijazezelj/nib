@@ -164,7 +164,7 @@ make stop-suricata
 make install-suricata
 ```
 
-**Reduce log volume**: At 10G, EVE JSON output can be massive. Consider `PRIVACY_MODE=alerts-only` in `.env` to ship only alerts and stats to VictoriaLogs, reducing disk I/O and storage load.
+**Reduce log volume**: At 10G, EVE JSON output can be massive. Consider `PRIVACY_MODE=alerts-only` in `.env` to ship only alerts and stats to VictoriaLogs (apply with `make install-storage`). This lowers Vector and VictoriaLogs load, not disk I/O: Suricata still writes the full EVE JSON to disk.
 
 **Docker overhead**: NIB uses `network_mode: host`, so there is no Docker network bridge in the packet path. The main Docker overhead is filesystem I/O for EVE JSON logging. Mount the log volume on fast storage (NVMe).
 
@@ -176,8 +176,7 @@ make install-suricata
 
 ```bash
 # Suricata's internal drop stats
-make shell-suricata
-suricatasc -c "iface-stat default"
+make capture-stats
 
 # Look for capture.kernel_drops in stats
 grep -i drop /var/log/suricata/stats.log | tail -5

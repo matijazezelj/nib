@@ -47,10 +47,14 @@ Use this checklist before running NIB in production. Copy it to your notes and c
   # Alerts only — no protocol metadata logged
   PRIVACY_MODE=alerts-only
   ```
+  Applied by `make install-storage`, not by a restart. Any value other than `alerts-only` means full. EVE JSON on disk is unchanged; only what reaches VictoriaLogs and Grafana changes.
+
+- [ ] **Keep service binds on loopback** unless you need remote access (`GRAFANA_BIND`, `STORAGE_BIND`, `CROWDSEC_API_BIND` default to `127.0.0.1`)
 
 - [ ] **For sensor mode**: restrict LAPI access
   ```bash
-  # Bind to specific interface instead of 0.0.0.0
+  # Must be changed from the 127.0.0.1 default for remote bouncers to connect;
+  # bind to the LAN/management IP instead of 0.0.0.0
   CROWDSEC_API_BIND=192.168.1.10
 
   # Firewall LAPI port to only allow bouncer IPs
@@ -69,6 +73,13 @@ Use this checklist before running NIB in production. Copy it to your notes and c
 - [ ] **Verify bouncer is connected** (local mode)
   ```bash
   make bouncer-status
+  sudo iptables -L CROWDSEC_CHAIN -n
+  sudo ipset list crowdsec-blacklists-0
+  ```
+
+- [ ] **Prove ban/unban works** in an isolated network namespace
+  ```bash
+  make test-bouncer
   ```
 
 ## Detection Rules
@@ -126,3 +137,4 @@ Use this checklist before running NIB in production. Copy it to your notes and c
 - [ ] Monitor `make health` for service issues
 - [ ] Review CrowdSec decisions periodically (`make decisions`)
 - [ ] Keep Docker images updated
+- [ ] If you installed the MCP endpoint, keep it on loopback and protect `mcp/secrets/mcp.env`; run `make uninstall-mcp` if unused

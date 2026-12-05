@@ -38,7 +38,7 @@ Most network security tools focus on **detection** — they tell you something b
 - You don't have a security team monitoring dashboards 24/7
 - You need something running in 2 minutes, not 2 hours
 - You have limited resources (a VPS, a home lab, a small office)
-- You want to push blocks to your existing router (MikroTik, pfSense, OPNsense, OpenWrt)
+- You want to push blocks to your existing router (MikroTik, pfSense, OPNsense, OpenWrt, Omada)
 - You benefit from crowd-sourced threat intelligence (CrowdSec)
 
 **Key difference:** Security Onion is a monitoring platform — it assumes someone is watching. NIB is a monitoring **and response** platform — it acts on threats automatically while you sleep.

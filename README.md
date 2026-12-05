@@ -7,6 +7,8 @@
 Part of the **in-a-Box** family:
 - [**SIB**](https://github.com/matijazezelj/sib) - SIEM in a Box (runtime security with Falco)
 - [**OIB**](https://github.com/matijazezelj/oib) - Observability in a Box
+- [**AIB**](https://github.com/matijazezelj/aib) - Assets in a Box (infrastructure graph from IaC)
+- [**HIB**](https://github.com/matijazezelj/hib) - Harness in a Box (guarded coding agents; NIB serves it read-only MCP tools)
 - **NIB** - NIDS in a Box (this project)
 
 ## IDS vs IPS: What NIB Actually Does
@@ -46,8 +48,9 @@ When NIB runs directly on an internet-facing server (not mirrored traffic), the 
 - **DNS Monitoring**: Full query/response logging, NXDOMAIN tracking for DGA detection
 - **Automated Blocking**: CrowdSec firewall bouncer drops traffic from attacking IPs
 - **Community Intel**: Shared threat intelligence from millions of CrowdSec nodes
-- **Dashboards**: Pre-built Grafana dashboards for alerts, DNS, TLS, and blocking decisions
+- **Dashboards**: Pre-built Grafana dashboards for alerts, DNS, TLS, and alert actions
 - **Community ID**: Cross-tool flow correlation using the Community ID standard
+- **AI agents (optional)**: a read-only MCP endpoint for [hib](https://github.com/matijazezelj/hib), plus `make ask` and `make advise` through hib's redaction guard ([docs/hib-integration.md](docs/hib-integration.md))
 
 ## Architecture
 
@@ -90,7 +93,7 @@ When NIB runs directly on an internet-facing server (not mirrored traffic), the 
 | RAM | 2 GB |
 | Disk | 10 GB |
 
-> **Note**: Suricata requires `network_mode: host` and `NET_ADMIN` + `NET_RAW` capabilities for packet capture. CrowdSec's firewall bouncer requires `NET_ADMIN` for iptables access.
+> **Note**: Suricata requires `network_mode: host` and `NET_ADMIN`, `NET_RAW` and `SYS_NICE` for packet capture (plus a few start-up capabilities to drop to its own user; see [Security Notes](#security-notes)). CrowdSec's firewall bouncer requires `NET_ADMIN` for iptables access.
 
 ### Hardware Sizing by Link Speed
 
@@ -113,7 +116,7 @@ Suricata performs deep packet inspection on every packet. CPU is the main bottle
 - These are for **sustained** throughput. Bursty home traffic uses far less — a 4-core system often handles 1 Gbps fine
 - 10 Gbps requires careful tuning (RSS, CPU affinity, ring buffers) — see [docs/10g-tuning.md](docs/10g-tuning.md)
 - VMs work great — just ensure virtio or SR-IOV passthrough for high speeds
-- Check for packet drops: `make shell-suricata` then `suricatasc -c "iface-stat default"`
+- Check for packet drops: `make capture-stats`
 
 ## Quick Start
 
@@ -137,8 +140,8 @@ That's it. Suricata is monitoring your network interface, CrowdSec is analyzing 
 |-----------|-------------|
 | **Network Security Overview** | Alert timeline, top signatures, source/dest IPs, categories |
 | **DNS Analysis** | Query volume, top domains, NXDOMAIN tracking, client activity |
-| **TLS & Fingerprints** | TLS versions, JA3/JA4 hashes, SNI analysis, certificate issues |
-| **CrowdSec Decisions** | Blocked vs allowed traffic, banned IPs, blocked signatures |
+| **TLS & Fingerprints** | TLS versions, JA3 and JA4 fingerprints, SNI, server certificates (issuer/subject) |
+| **CrowdSec Decisions** | Suricata alert actions (allowed/blocked), severity, top sources and signatures. Suricata runs as an IDS, so "blocked" stays empty; for live bans use `make decisions` |
 
 ## Commands
 
@@ -153,6 +156,9 @@ That's it. Suricata is monitoring your network interface, CrowdSec is analyzing 
 | `make uninstall` | Remove all containers and volumes |
 | `make status` | Show service status and health |
 | `make health` | Quick health check |
+| `make install-<stack>` | Install one stack: `suricata`, `crowdsec`, `storage`, `grafana` |
+| `make start-<stack>` / `make stop-<stack>` | Start or stop one stack |
+| `make clean` | Remove stopped NIB containers and unused images |
 
 ### Suricata IDS
 
@@ -161,6 +167,7 @@ That's it. Suricata is monitoring your network interface, CrowdSec is analyzing 
 | `make update-rules` | Download latest ET Open rules |
 | `make reload-rules` | Reload rules without restart |
 | `make test-rules` | Validate rule syntax |
+| `make capture-stats` | Packets captured and dropped on `SURICATA_INTERFACE` |
 | `make logs-suricata` | Tail Suricata logs |
 | `make logs-alerts` | Tail IDS alert log |
 
@@ -182,7 +189,21 @@ That's it. Suricata is monitoring your network interface, CrowdSec is analyzing 
 |---------|-------------|
 | `make add-router-bouncer` | Generate a bouncer API key for your router |
 | `make router-sync` | Push CrowdSec decisions to router (one-shot) |
+| `make router-sync-dry-run` | Show what a sync would change |
 | `make router-sync-daemon` | Push CrowdSec decisions to router (continuous) |
+| `make omada-sync` / `omada-sync-dry-run` / `omada-sync-daemon` | The same for TP-Link Omada controllers (separate script) |
+
+### AI Agents (hib, optional)
+
+| Command | Description |
+|---------|-------------|
+| `make install-mcp` | Start the read-only MCP endpoint and print hib's `[mcp.nib]` block |
+| `make mcp-config` | Print the `[mcp.nib]` block again |
+| `make ask Q="..."` | One hib agent turn that investigates with NIB's MCP tools only |
+| `make advise` | Prioritised recommendations from a summary, sent through hib's router (`DRY_RUN=1` shows it) |
+| `make uninstall-mcp` | Remove the endpoint, its tokens and its CrowdSec bouncer |
+
+See [docs/hib-integration.md](docs/hib-integration.md).
 
 ### Testing
 
@@ -190,6 +211,8 @@ That's it. Suricata is monitoring your network interface, CrowdSec is analyzing 
 |---------|-------------|
 | `make test-alert` | Trigger a test IDS alert |
 | `make test-dns` | Generate test DNS queries |
+| `make test-vector` | Unit-test both Vector pipelines against real EVE events (Docker) |
+| `make test-mcp` | MCP endpoint end to end in an isolated stack, both privacy modes, plus every dashboard query (Docker) |
 
 ### Utilities
 
@@ -200,7 +223,9 @@ That's it. Suricata is monitoring your network interface, CrowdSec is analyzing 
 | `make logs` | Tail all service logs |
 | `make info` | Show endpoints and credentials |
 | `make check-ports` | Verify port availability |
-| `make validate` | Check configuration files |
+| `make validate` | Check configuration files (and that the Vector pipelines compile) |
+| `make audit` / `make audit-json` | Security posture check (exits non-zero on failure) |
+| `make logs-<service>` / `make shell-<service>` | Per-service logs (`crowdsec`, `vector`, `grafana`, `mcp`) and shells |
 
 ## Configuration
 
@@ -221,7 +246,7 @@ When using NIB as a dedicated sensor, configure your switch to mirror traffic:
 | Switch | Setup Guide |
 |--------|-------------|
 | **UniFi** | Ports tab → Port Mirroring → Select source/destination |
-| **TP-Link Omada** | Ports tab → Port Mirroring (IDS only, no bouncer yet) |
+| **TP-Link Omada** | Ports tab → Port Mirroring; blocking via `make omada-sync` (untested against a real controller) |
 | **MikroTik** | Full support with `ROUTER_TYPE=mikrotik` |
 | **Cisco** | Monitor session CLI or web UI |
 | **Netgear** | Monitoring → Mirroring |
@@ -235,6 +260,10 @@ Define your internal network ranges:
 ```bash
 HOME_NET=[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12]
 ```
+
+`.env` overrides `HOME_NET` in `suricata/config/suricata.yaml`. After editing
+that file, run `make install-suricata`; it copies it to `active-suricata.yaml`
+and `make restart` alone doesn't pick it up.
 
 ### CrowdSec Enrollment
 
@@ -254,40 +283,36 @@ alert tcp $HOME_NET any -> $EXTERNAL_NET 4444 (msg:"NIB - Outbound to Port 4444"
 
 Then reload: `make reload-rules`
 
+To silence noisy signatures, use `suricata/rules/threshold.config`
+(`suppress` and `threshold` lines, examples inside), then `make reload-rules`.
+
 ## Project Structure
 
 ```
 nib/
-├── suricata/              Suricata IDS configuration
-│   ├── compose.yaml       Docker Compose for Suricata
-│   ├── config/
-│   │   └── suricata.yaml  Engine configuration
+├── suricata/              Suricata IDS
+│   ├── compose.yaml
+│   ├── config/suricata.yaml   Engine configuration (copied to active-suricata.yaml on install)
 │   └── rules/
-│       ├── custom.rules   Your custom rules
-│       └── suricata.rules ET Open rules (downloaded)
+│       ├── custom.rules       Your custom rules
+│       ├── threshold.config   Suppressions and rate limits
+│       └── suricata.rules     ET Open rules (downloaded, gitignored)
 ├── crowdsec/              CrowdSec security engine
-│   ├── compose.yaml       Docker Compose for CrowdSec + bouncer
-│   └── config/
-│       ├── acquis.yaml    Log acquisition sources
-│       ├── profiles.yaml  Ban duration profiles
-│       └── bouncer.yaml   Firewall bouncer config
-├── storage/               Log aggregation
-│   ├── compose.yaml       Docker Compose for VictoriaLogs + Vector
-│   └── vector.yaml        Log shipping pipeline
-├── grafana/               Dashboards
-│   ├── compose.yaml       Docker Compose for Grafana
-│   ├── provisioning/      Auto-configured datasources
-│   └── dashboards/        Pre-built JSON dashboards
-├── docs/                  Documentation
-├── scripts/               Helper scripts
-├── certs/                 TLS certificates
-├── examples/              Example configurations
+│   ├── compose.yaml           CrowdSec + iptables bouncer (local mode)
+│   ├── compose-sensor.yaml    CrowdSec only, LAPI for remote bouncers (sensor mode)
+│   └── config/                acquis.yaml, profiles.yaml, bouncer.yaml
+├── storage/               Log storage
+│   ├── compose.yaml           VictoriaLogs + Vector
+│   ├── vector.yaml            Pipeline, PRIVACY_MODE=full
+│   └── vector-privacy.yaml    Pipeline, PRIVACY_MODE=alerts-only
+├── grafana/               Grafana, provisioning and the four dashboards
+├── mcp/                   Optional read-only MCP endpoint for hib (make install-mcp)
+├── scripts/               audit, router/Omada sync, advise, ask, tests
+├── tests/                 EVE fixture, Vector and MCP tests
+├── docs/                  Guides (tuning, mirroring, threat model, hib integration, ...)
 ├── Makefile               All management commands
 ├── .env.example           Configuration template
-├── README.md              This file
-├── SECURITY.md            Security policy
-├── CONTRIBUTING.md        Contribution guidelines
-├── ROADMAP.md             Development roadmap
+├── README.md, SECURITY.md, CONTRIBUTING.md, ROADMAP.md, CHANGELOG.md
 └── LICENSE                Apache 2.0
 ```
 
@@ -361,7 +386,7 @@ Switch (SPAN port) ──mirror──→ [NIB Sensor]
                                 Bouncer blocks on sensor only
 ```
 
-To block on your actual firewall, set `BOUNCER_MODE=sensor` in `.env`. This disables the local iptables bouncer and exposes the CrowdSec LAPI so remote bouncers can pull decisions. Then choose how to push bans to your router:
+To block on your actual firewall, set `BOUNCER_MODE=sensor` in `.env`. This disables the local iptables bouncer and lets remote bouncers pull decisions from the CrowdSec LAPI, once you set `CROWDSEC_API_BIND` to the sensor's LAN/management IP (or `0.0.0.0`); with the default `127.0.0.1` they can't reach it. Then choose how to push bans to your router:
 
 **Native plugin (easiest):** pfSense and OPNsense have CrowdSec packages in their plugin repos. Point them at `http://<nib-host>:8080` with a key from `make add-router-bouncer`.
 
@@ -436,10 +461,12 @@ They can run side by side. Use separate Grafana instances (SIB on port 3000, NIB
 
 ## Security Notes
 
-- Suricata runs with `network_mode: host` and elevated capabilities for packet capture
+- Suricata runs with `network_mode: host`. It starts as root with the capabilities it needs to open the capture and its log files (`NET_ADMIN`, `NET_RAW`, `SYS_NICE`, `SETUID`, `SETGID`, `SETPCAP`, `DAC_OVERRIDE`), then drops to the `suricata` user, keeping only `NET_ADMIN`, `NET_RAW` and `SYS_NICE`
 - CrowdSec's firewall bouncer needs `NET_ADMIN` to manage iptables rules
 - VictoriaLogs is bound to localhost by default (`STORAGE_BIND=127.0.0.1`)
-- CrowdSec API is bound to localhost by default
+- CrowdSec API is bound to localhost by default (`CROWDSEC_API_BIND`)
+- Grafana is bound to localhost by default (`GRAFANA_BIND=127.0.0.1`; set `0.0.0.0` to reach it from the LAN)
+- The optional MCP endpoint is bound to localhost only and needs a bearer token
 - Grafana has anonymous access disabled, sign-up disabled
 - Admin password is auto-generated on first `make install`
 - All containers use `no-new-privileges` and `cap_drop: ALL` with only required capabilities added back
@@ -469,15 +496,16 @@ PRIVACY_MODE=alerts-only
 
 **What `alerts-only` does:**
 - Only `alert` and `stats` events are shipped to VictoriaLogs (DNS, HTTP, TLS, flow events are dropped at the Vector level)
-- Alert events keep: 5-tuple (src/dst IP + port, protocol), timestamp, signature ID/name, severity, action, community ID
-- Alert events strip: app-layer fields (`http.*`, `tls.*`, `dns.*`), payload, packet data, alert metadata
-- Suricata still logs everything to EVE JSON (CrowdSec needs the full stream for behavioral detection)
+- Alert events keep an allowlist: 5-tuple (src/dst IP + port, protocol, app_proto), timestamp, flow ID, direction, signature ID/name/rev, category, severity, action, community ID
+- Everything else on an alert is dropped: app-layer objects (`http`, `tls`, `dns`, `http2`, `smtp`/`email`, `fileinfo`, ...), payload, packet data, alert metadata and flowbits, including fields a future Suricata release adds
+- Suricata still logs everything to EVE JSON on disk (CrowdSec needs the full stream for behavioral detection); only what reaches VictoriaLogs and Grafana changes
+- The mode is applied by `make install-storage` (or `make install`); `make restart` does not switch it. Any value other than `alerts-only` means full
 
 **Dashboard impact:**
 | Dashboard | Status |
 |-----------|--------|
-| Network Security Overview | Works (uses alert data) |
-| CrowdSec Decisions | Works (uses alert + stats) |
+| Network Security Overview | Works, except the DNS Queries / TLS Connections / HTTP Requests tiles (empty) |
+| CrowdSec Decisions | Works (uses alert data) |
 | DNS Analysis | **Empty** (dns events not shipped) |
 | TLS & Fingerprints | **Empty** (tls events not shipped) |
 
@@ -489,9 +517,8 @@ PRIVACY_MODE=alerts-only
 # Check the interface name
 ip link show
 
-# Verify Suricata sees packets
-make shell-suricata
-suricatasc -c "iface-stat default" /var/run/suricata/suricata-command.socket
+# Verify Suricata sees packets (and how many it drops)
+make capture-stats
 ```
 
 ### No alerts in Grafana
