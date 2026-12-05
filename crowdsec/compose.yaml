@@ -4,7 +4,7 @@
 
 services:
   nib-crowdsec:
-    image: crowdsecurity/crowdsec:v1.6
+    image: crowdsecurity/crowdsec:v1.6.11
     container_name: nib-crowdsec
     restart: unless-stopped
     read_only: true
@@ -38,7 +38,11 @@ services:
       start_period: 30s
 
   nib-bouncer-firewall:
-    image: crowdsecurity/crowdsec-firewall-bouncer-iptables:v0.0.31
+    # CrowdSec ships no firewall-bouncer image: NIB builds one from the official
+    # release binary (pinned, checksum-verified). See bouncer/Dockerfile.
+    image: nib/crowdsec-firewall-bouncer:v0.0.38
+    build:
+      context: ./bouncer
     container_name: nib-bouncer-firewall
     restart: unless-stopped
     network_mode: host

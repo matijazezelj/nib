@@ -55,7 +55,7 @@ OPENWRT_TOKEN=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --daemon)    DAEMON_MODE=true; shift ;;
-        --interval)  SYNC_INTERVAL="$2"; shift 2 ;;
+        --interval)  CLI_INTERVAL="$2"; shift 2 ;;
         --dry-run)   DRY_RUN=true; shift ;;
         --verbose|-v) VERBOSE=true; shift ;;
         --version)   echo "NIB Router Sync v${VERSION}"; exit 0 ;;
@@ -101,7 +101,7 @@ ROUTER_USER="${ROUTER_USER:-}"
 ROUTER_PASS="${ROUTER_PASS:-}"
 ROUTER_LIST_NAME="${ROUTER_LIST_NAME:-nib-blocklist}"
 ROUTER_VERIFY_SSL="${ROUTER_VERIFY_SSL:-false}"
-SYNC_INTERVAL="${SYNC_INTERVAL:-60}"
+SYNC_INTERVAL="${CLI_INTERVAL:-${SYNC_INTERVAL:-60}}"  # --interval beats .env
 STATE_DIR="${STATE_DIR:-/var/lib/nib}"
 STATE_FILE="${STATE_DIR}/router-sync-state.txt"
 
@@ -196,8 +196,7 @@ get_decisions() {
     local curl_opts=(-s --fail --show-error)
     curl_opts+=(-H "X-Api-Key: ${CROWDSEC_LAPI_KEY}")
 
-    local response http_code
-    # Use -w to capture the HTTP status code separately
+    local response
     response=$(curl "${curl_opts[@]}" "${CROWDSEC_LAPI_URL}/v1/decisions?type=ban" 2>/dev/null)
     local exit_code=$?
 

@@ -20,22 +20,26 @@ transforms:
     source: |
       . = parse_json!(.message)
       .source = "suricata"
-      .event_type = .event_type ?? "unknown"
+      # `x ?? y` only catches errors, and a missing field is null, not an
+      # error: string()/to_string() turn null into an error so the default applies.
+      .event_type = string(.event_type) ?? "unknown"
 
-      # Normalize timestamp
-      .timestamp = .timestamp ?? now()
+      # Suricata writes "2026-12-05T22:23:40.120496+0000"; VictoriaLogs only
+      # accepts RFC 3339 ("...+00:00" / "Z") and drops anything else, so parse
+      # it here (Vector then sends RFC 3339). Missing or unparsable: now().
+      .timestamp = parse_timestamp(string(.timestamp) ?? "", "%Y-%m-%dT%H:%M:%S%.f%z") ?? now()
 
       # Extract key fields for labeling
       if .event_type == "alert" {
         .severity = to_string(.alert.severity) ?? "3"
-        .signature = .alert.signature ?? "unknown"
-        .category = .alert.category ?? "unknown"
-        .action = .alert.action ?? "unknown"
+        .signature = string(.alert.signature) ?? "unknown"
+        .category = string(.alert.category) ?? "unknown"
+        .action = string(.alert.action) ?? "unknown"
         .signature_id = to_string(.alert.signature_id) ?? "0"
       }
 
       # Add community ID as label if present
-      .community_id = .community_id ?? ""
+      .community_id = string(.community_id) ?? ""
 
   # Split alerts from other event types for different labeling
   route_events:

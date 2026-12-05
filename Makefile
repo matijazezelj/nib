@@ -1,9 +1,9 @@
-GREEN  := \033[32m
-YELLOW := \033[33m
-RED    := \033[31m
-CYAN   := \033[36m
-RESET  := \033[0m
-BOLD   := \033[1m
+GREEN  := $(shell printf '\033[32m')
+YELLOW := $(shell printf '\033[33m')
+RED    := $(shell printf '\033[31m')
+CYAN   := $(shell printf '\033[36m')
+RESET  := $(shell printf '\033[0m')
+BOLD   := $(shell printf '\033[1m')
 
 DOCKER_COMPOSE := docker compose --env-file $(CURDIR)/.env
 
@@ -87,26 +87,26 @@ install-crowdsec: network ## Install CrowdSec (local bouncer or sensor mode via 
 		echo "  Then configure ROUTER_* variables in .env and run:"; \
 		echo "    make router-sync"; \
 	else \
+		if grep -q '^CROWDSEC_BOUNCER_KEY=$$' .env 2>/dev/null || ! grep -q '^CROWDSEC_BOUNCER_KEY=' .env 2>/dev/null; then \
+			BOUNCER_KEY=$$(openssl rand -hex 32); \
+			if grep -q '^CROWDSEC_BOUNCER_KEY=' .env 2>/dev/null; then \
+				if [ "$$(uname)" = "Darwin" ]; then \
+					sed -i '' "s|^CROWDSEC_BOUNCER_KEY=.*|CROWDSEC_BOUNCER_KEY=$$BOUNCER_KEY|" .env; \
+				else \
+					sed -i "s|^CROWDSEC_BOUNCER_KEY=.*|CROWDSEC_BOUNCER_KEY=$$BOUNCER_KEY|" .env; \
+				fi; \
+			else echo "CROWDSEC_BOUNCER_KEY=$$BOUNCER_KEY" >> .env; fi; \
+			echo "$(GREEN)  ✓ Generated bouncer API key$(RESET) (CrowdSec registers it as bouncer 'firewall' on start)"; \
+		fi; \
+		set -a; . ./.env 2>/dev/null || true; set +a; \
 		$(DOCKER_COMPOSE) -f crowdsec/compose.yaml up -d nib-crowdsec; \
 		docker cp crowdsec/config/acquis.yaml nib-crowdsec:/etc/crowdsec/acquis.yaml; \
 		docker cp crowdsec/config/profiles.yaml nib-crowdsec:/etc/crowdsec/profiles.yaml; \
 		wait_for_crowdsec; \
-		if grep -q 'CROWDSEC_BOUNCER_KEY=$$' .env 2>/dev/null; then \
-			BOUNCER_KEY=$$(docker exec nib-crowdsec cscli bouncers add nib-firewall-bouncer -o raw 2>/dev/null || echo ""); \
-			if [ -n "$$BOUNCER_KEY" ]; then \
-				if [ "$$(uname)" = "Darwin" ]; then \
-					sed -i '' "s|CROWDSEC_BOUNCER_KEY=.*|CROWDSEC_BOUNCER_KEY=$$BOUNCER_KEY|" .env; \
-				else \
-					sed -i "s|CROWDSEC_BOUNCER_KEY=.*|CROWDSEC_BOUNCER_KEY=$$BOUNCER_KEY|" .env; \
-				fi; \
-				echo "$(GREEN)  ✓ Generated bouncer API key$(RESET)"; \
-			fi; \
-		fi; \
-		set -a; . ./.env 2>/dev/null || true; set +a; \
 		CROWDSEC_LAPI_URL="http://$${CROWDSEC_API_BIND:-127.0.0.1}:$${CROWDSEC_API_PORT:-8080}"; \
 		export CROWDSEC_LAPI_URL CROWDSEC_BOUNCER_KEY; \
 		envsubst '$$CROWDSEC_LAPI_URL $$CROWDSEC_BOUNCER_KEY' < crowdsec/config/bouncer.yaml > crowdsec/config/active-bouncer.yaml; \
-		$(DOCKER_COMPOSE) -f crowdsec/compose.yaml up -d; \
+		$(DOCKER_COMPOSE) -f crowdsec/compose.yaml up -d --build; \
 	fi
 	@echo "$(GREEN)✓ CrowdSec installed$(RESET)"
 
@@ -118,7 +118,7 @@ install-storage: network ## Install VictoriaLogs + Vector log shipper
 		echo "$(YELLOW)  Privacy mode: alerts-only$(RESET)"; \
 		echo "  Only IDS alerts + stats shipped to storage (DNS/HTTP/TLS/flow dropped)"; \
 		echo "  App-layer fields stripped from alert events"; \
-		echo "  $(YELLOW)Dashboards affected: DNS Analysis (empty), TLS & Fingerprints (empty)$(RESET)"; \
+		echo "  $(YELLOW)Dashboards affected: DNS Analysis and TLS & Fingerprints (empty), Overview DNS/TLS/HTTP tiles (empty)$(RESET)"; \
 		cp storage/vector-privacy.yaml storage/active-vector.yaml; \
 	else \
 		cp storage/vector.yaml storage/active-vector.yaml; \
@@ -188,6 +188,8 @@ uninstall: ## Uninstall all stacks and remove volumes
 	@echo "$(RED)This will remove all NIB containers and data volumes.$(RESET)"
 	@read -p "Are you sure? [y/N] " confirm && \
 		[ "$$confirm" = "y" ] || [ "$$confirm" = "Y" ] || (echo "Cancelled." && exit 1)
+	@$(DOCKER_COMPOSE) -f mcp/compose.yaml down -v 2>/dev/null || true
+	@rm -f mcp/secrets/mcp.env mcp/secrets/crowdsec.env
 	@$(DOCKER_COMPOSE) -f grafana/compose.yaml down -v 2>/dev/null || true
 	@$(DOCKER_COMPOSE) -f crowdsec/compose.yaml down -v 2>/dev/null || true
 	@$(DOCKER_COMPOSE) -f crowdsec/compose-sensor.yaml down -v 2>/dev/null || true
@@ -204,7 +206,7 @@ status: ## Show status of all services
 	@echo "$(CYAN)─────────────────────────────────────────$(RESET)"
 	@printf "  $(BOLD)%-22s %-12s %s$(RESET)\n" "Service" "Status" "Health"
 	@echo "$(CYAN)─────────────────────────────────────────$(RESET)"
-	@for svc in nib-suricata nib-crowdsec nib-bouncer-firewall nib-victorialogs nib-vector nib-grafana; do \
+	@for svc in nib-suricata nib-crowdsec nib-bouncer-firewall nib-victorialogs nib-vector nib-grafana nib-mcp; do \
 		STATUS=$$(docker inspect --format='{{.State.Status}}' $$svc 2>/dev/null || echo "not found"); \
 		HEALTH=$$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}' $$svc 2>/dev/null || echo "n/a"); \
 		if [ "$$STATUS" = "running" ]; then \
@@ -225,7 +227,7 @@ status: ## Show status of all services
 
 health: ## Quick health check
 	@echo "$(CYAN)Checking health...$(RESET)"
-	@docker exec nib-suricata test -f /var/run/suricata/suricata.pid 2>/dev/null && \
+	@docker exec nib-suricata sh -c 'test -d /proc/$$(cat /var/run/suricata/suricata.pid)' 2>/dev/null && \
 		echo "  $(GREEN)✓$(RESET) Suricata running" || echo "  $(RED)✗$(RESET) Suricata not running"
 	@docker exec nib-crowdsec cscli version >/dev/null 2>&1 && \
 		echo "  $(GREEN)✓$(RESET) CrowdSec running" || echo "  $(RED)✗$(RESET) CrowdSec not running"
@@ -233,7 +235,11 @@ health: ## Quick health check
 	curl -sf http://localhost:$${VICTORIALOGS_PORT:-9428}/health >/dev/null 2>&1 && \
 		echo "  $(GREEN)✓$(RESET) VictoriaLogs healthy" || echo "  $(RED)✗$(RESET) VictoriaLogs not healthy"; \
 	curl -sf http://localhost:$${GRAFANA_PORT:-3001}/api/health >/dev/null 2>&1 && \
-		echo "  $(GREEN)✓$(RESET) Grafana healthy" || echo "  $(RED)✗$(RESET) Grafana not healthy"
+		echo "  $(GREEN)✓$(RESET) Grafana healthy" || echo "  $(RED)✗$(RESET) Grafana not healthy"; \
+	if docker inspect nib-mcp >/dev/null 2>&1; then \
+		curl -sf http://localhost:$${NIB_MCP_PORT:-3031}/healthz >/dev/null 2>&1 && \
+		echo "  $(GREEN)✓$(RESET) MCP endpoint healthy" || echo "  $(RED)✗$(RESET) MCP endpoint not healthy"; \
+	fi
 
 info: ## Show endpoints and access info
 	@echo ""
@@ -243,6 +249,7 @@ info: ## Show endpoints and access info
 	echo "  Grafana:        http://localhost:$${GRAFANA_PORT:-3001}"; \
 	echo "  VictoriaLogs:   http://localhost:$${VICTORIALOGS_PORT:-9428}"; \
 	echo "  CrowdSec API:   http://localhost:$${CROWDSEC_API_PORT:-8080}"; \
+	if docker inspect nib-mcp >/dev/null 2>&1; then echo "  MCP (agents):   http://127.0.0.1:$${NIB_MCP_PORT:-3031}/mcp  (make mcp-config)"; fi; \
 	echo ""; \
 	echo "  Grafana user:   admin"; \
 	echo "  Grafana pass:   $${GRAFANA_ADMIN_PASSWORD:-check .env}"; \
@@ -283,7 +290,7 @@ shell-crowdsec: ## Shell into CrowdSec container
 	@docker exec -it nib-crowdsec /bin/bash
 
 shell-grafana: ## Shell into Grafana container
-	@docker exec -it nib-grafana /bin/bash
+	@docker exec -it nib-grafana /bin/sh
 
 # ==================== Suricata Rule Management ====================
 
@@ -306,6 +313,15 @@ reload-rules: ## Reload Suricata rules without restart
 	@echo "$(CYAN)Reloading Suricata rules...$(RESET)"
 	@docker exec nib-suricata suricatasc -c "reload-rules" /var/run/suricata/suricata-command.socket
 	@echo "$(GREEN)✓ Rules reloaded$(RESET)"
+
+capture-stats: ## Packet capture counters and drop rate for SURICATA_INTERFACE
+	@set -a; . ./.env 2>/dev/null || true; set +a; IF=$${SURICATA_INTERFACE:-eth0}; \
+	OUT=$$(docker exec nib-suricata suricatasc -c "iface-stat $$IF" /var/run/suricata/suricata-command.socket 2>&1) || { echo "$(RED)✗ $$OUT$(RESET)"; exit 1; }; \
+	echo "$$OUT" | python3 -c 'import json,sys; r=json.load(sys.stdin); m=r.get("message"); \
+	sys.exit("suricatasc: %s" % m) if r.get("return")!="OK" else None; \
+	p,d=m.get("pkts",0),m.get("drop",0); t=p+d; pct=100.0*d/t if t else 0.0; \
+	print("  interface %s: %d packets, %d dropped (%.3f%%), %d invalid checksums" % (sys.argv[1],p,d,pct,m.get("invalid-checksums",0))); \
+	print("  " + ("OK" if pct<1 else "Suricata is missing traffic: see docs/10g-tuning.md"))' "$$IF"
 
 test-rules: ## Validate Suricata rule syntax
 	@echo "$(CYAN)Testing rule syntax...$(RESET)"
@@ -390,13 +406,62 @@ omada-sync-daemon: ## Sync CrowdSec decisions to Omada (continuous)
 	@set -a; . ./.env 2>/dev/null || true; set +a; \
 	python3 scripts/omada-sync.py --daemon
 
+# ==================== AI Agents (hib, MCP) ====================
+#
+# Optional. A read-only MCP endpoint over NIB's data for coding agents, meant to
+# be used through hib (https://github.com/matijazezelj/hib), whose daemon keeps
+# the token and guards every result; and advise / ask, which go through hib too.
+
+NIB_MCP_URL = http://127.0.0.1:$(or $(shell sed -n 's/^NIB_MCP_PORT=//p' .env 2>/dev/null | tail -1),3031)
+
+install-mcp: network ## Install the read-only MCP endpoint for AI agents (hib) - optional
+	@echo "$(CYAN)Installing the read-only MCP endpoint...$(RESET)"
+	@./scripts/mcp-provision.sh
+	@$(DOCKER_COMPOSE) -f mcp/compose.yaml up -d --remove-orphans
+	@for i in $$(seq 1 20); do curl -fsS -o /dev/null --max-time 2 $(NIB_MCP_URL)/healthz 2>/dev/null && break; sleep 1; \
+		if [ $$i = 20 ]; then echo "$(RED)✗ The MCP endpoint did not come up:$(RESET)"; docker logs --tail 20 nib-mcp 2>&1 | sed 's/^/    /'; exit 1; fi; done
+	@echo "$(GREEN)✓ Read-only MCP endpoint at $(NIB_MCP_URL)/mcp$(RESET)"
+	@$(MAKE) --no-print-directory mcp-config
+
+mcp-config: ## Show the [mcp.nib] block for hib's config.toml
+	@echo ""
+	@echo "$(BOLD)Connect hib$(RESET) (0.5.0 or later; X-Hib-Client labels need 0.6.0). Add to $(YELLOW)~/.hib/config.toml$(RESET),"
+	@echo "then restart hib's daemon (hib daemon stop; the next hib command starts it):"
+	@echo ""
+	@echo "  [mcp.nib]"
+	@echo "  url = \"$(NIB_MCP_URL)/mcp\""
+	@echo "  token_file = \"$(CURDIR)/mcp/secrets/mcp.env\""
+	@echo "  token_key = \"NIB_MCP_TOKEN\""
+	@echo "  read_only = true"
+	@echo "  server = \"nib\""
+	@echo "  # sensitive = true   # also offer it in hib's sensitive folders (investigations)"
+	@echo "  tools = [\"source_health\", \"alerts\", \"top_signatures\", \"top_talkers\", \"decisions\", \"dns_top\", \"tls_fingerprints\", \"flows_for_ip\"]"
+	@echo ""
+	@echo "  hib calls the endpoint from its daemon, keeps the token, and guards every result"
+	@echo "  (IPs become consistent placeholders) before the model sees it."
+
+uninstall-mcp: ## Remove the MCP endpoint, its tokens and its CrowdSec bouncer
+	@$(DOCKER_COMPOSE) -f mcp/compose.yaml down --remove-orphans --timeout 2 2>/dev/null || docker rm -f nib-mcp >/dev/null 2>&1 || true
+	@docker exec nib-crowdsec cscli bouncers delete nib-mcp >/dev/null 2>&1 || true
+	@rm -f mcp/secrets/mcp.env mcp/secrets/crowdsec.env
+	@echo "$(GREEN)✓ MCP endpoint removed$(RESET)"
+
+logs-mcp: ## Tail MCP endpoint logs
+	@docker logs -f nib-mcp
+
+advise: ## Ask a model (through hib) what to look at first: make advise [SINCE=24h] [FOCUS="..."] [MODEL=...] [DRY_RUN=1]
+	@python3 scripts/advise.py --since '$(subst ','\'',$(or $(SINCE),24h))' --focus '$(subst ','\'',$(FOCUS))' \
+		$(if $(MODEL),--model '$(subst ','\'',$(MODEL))') $(if $(DRY_RUN),--dry-run)
+
+ask: ## Ask hib's agent about NIB's data via MCP: make ask Q="..." [SINCE=24h] [MODEL=...]
+	@SINCE='$(subst ','\'',$(or $(SINCE),24h))' MODEL='$(subst ','\'',$(MODEL))' HIB='$(subst ','\'',$(or $(HIB),hib))' \
+		MCP_URL='$(NIB_MCP_URL)' scripts/ask.sh '$(subst ','\'',$(Q))'
+
 # ==================== Testing ====================
 
 test-alert: ## Trigger a test IDS alert (requires curl + internet)
 	@echo "$(CYAN)Triggering test alert...$(RESET)"
-	@echo "  Fetching testmynids.org (should trigger ET rule)..."
-	@curl -sf http://testmynids.org/uid/index.html >/dev/null 2>&1 || true
-	@echo "  Fetching example malware URL pattern..."
+	@echo "  Fetching testmynids.org with a known-bad User-Agent (should trigger ET rules)..."
 	@curl -sf http://testmynids.org/uid/index.html -H "User-Agent: BlackSun" >/dev/null 2>&1 || true
 	@echo "$(GREEN)✓ Test requests sent$(RESET)"
 	@echo "  Check 'make logs-alerts' or Grafana in ~30 seconds"
@@ -407,6 +472,15 @@ test-dns: ## Generate test DNS queries for dashboard
 		nslookup $$domain >/dev/null 2>&1 || true; \
 	done
 	@echo "$(GREEN)✓ DNS test queries sent$(RESET)"
+
+test-vector: ## Unit-test both Vector pipelines (full and privacy) against real EVE events (needs Docker)
+	@./scripts/test-vector.sh
+
+test-bouncer: ## Firewall bouncer end to end in an isolated network namespace: ban, unban, clean rollback (needs Docker)
+	@./scripts/test-bouncer.sh
+
+test-mcp: ## MCP endpoint end to end in an isolated stack: auth, read-only, queries, privacy mode (needs Docker)
+	@./scripts/test-mcp.sh
 
 # ==================== Utilities ====================
 
@@ -422,7 +496,7 @@ ps: ## Show running NIB containers
 check-ports: ## Check if required ports are available
 	@echo "$(CYAN)Checking port availability...$(RESET)"
 	@set -a; . ./.env 2>/dev/null || true; set +a; \
-	for port in $${GRAFANA_PORT:-3001} $${VICTORIALOGS_PORT:-9428} $${CROWDSEC_API_PORT:-8080}; do \
+	for port in $${GRAFANA_PORT:-3001} $${VICTORIALOGS_PORT:-9428} $${CROWDSEC_API_PORT:-8080} $${NIB_MCP_PORT:-3031}; do \
 		if lsof -i :$$port >/dev/null 2>&1; then \
 			echo "  $(RED)✗$(RESET) Port $$port is in use"; \
 		else \
@@ -431,7 +505,8 @@ check-ports: ## Check if required ports are available
 	done
 
 clean: ## Remove stopped containers and unused images
-	@docker container prune -f --filter "label=com.docker.compose.project=nib" 2>/dev/null || true
+	@ids=$$(docker ps -aq --filter "name=^nib-" --filter "status=exited" --filter "status=created"); \
+	[ -z "$$ids" ] || docker rm $$ids >/dev/null
 	@docker image prune -f 2>/dev/null || true
 	@echo "$(GREEN)✓ Cleaned up$(RESET)"
 
@@ -448,6 +523,15 @@ validate: ## Validate configuration files
 	@test -f crowdsec/config/acquis.yaml && echo "  $(GREEN)✓$(RESET) acquis.yaml exists" || echo "  $(RED)✗$(RESET) acquis.yaml missing"
 	@test -f storage/vector.yaml && echo "  $(GREEN)✓$(RESET) vector.yaml exists" || echo "  $(RED)✗$(RESET) vector.yaml missing"
 	@test -f suricata/rules/custom.rules && echo "  $(GREEN)✓$(RESET) custom.rules exists" || echo "  $(RED)✗$(RESET) custom.rules missing"
+	@for f in vector vector-privacy; do \
+		if docker run --rm --tmpfs /var/lib/vector -v "$(CURDIR)/storage/$$f.yaml:/etc/vector/$$f.yaml:ro" \
+			timberio/vector:0.43.1-alpine validate --skip-healthchecks /etc/vector/$$f.yaml >/dev/null 2>&1; then \
+			echo "  $(GREEN)✓$(RESET) $$f.yaml compiles (vector validate)"; \
+		else echo "  $(RED)✗$(RESET) $$f.yaml does not compile: docker run --rm -v $(CURDIR)/storage:/c:ro timberio/vector:0.43.1-alpine validate --skip-healthchecks /c/$$f.yaml"; fi; \
+	done
+	@for f in mcp/server.py mcp/nibquery.py scripts/advise.py scripts/omada-sync.py; do \
+		python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" $$f && echo "  $(GREEN)✓$(RESET) $$f parses" || echo "  $(RED)✗$(RESET) $$f has a syntax error"; \
+	done
 
 .PHONY: help network \
 	install install-suricata install-crowdsec install-storage install-grafana \
@@ -458,8 +542,10 @@ validate: ## Validate configuration files
 	status health info \
 	logs logs-suricata logs-crowdsec logs-vector logs-grafana logs-alerts \
 	shell-suricata shell-crowdsec shell-grafana \
-	update-rules reload-rules test-rules \
+	update-rules reload-rules test-rules capture-stats \
 	decisions alerts ban unban collections bouncer-status metrics \
 	router-sync router-sync-dry-run router-sync-daemon add-router-bouncer \
-	test-alert test-dns \
+	omada-sync omada-sync-dry-run omada-sync-daemon \
+	install-mcp mcp-config uninstall-mcp logs-mcp advise ask \
+	test-alert test-dns test-vector test-bouncer test-mcp \
 	open ps check-ports clean audit audit-json validate

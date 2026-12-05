@@ -10,10 +10,18 @@ services:
     network_mode: host
     cap_drop:
       - ALL
+    # NET_ADMIN, NET_RAW, SYS_NICE: packet capture. SETUID, SETGID, SETPCAP: drop
+    # to the suricata user after start-up. DAC_OVERRIDE: lets root open the
+    # suricata-owned log and run volumes before that drop. Suricata then runs as
+    # uid suricata with only NET_ADMIN, NET_RAW and SYS_NICE.
     cap_add:
       - NET_ADMIN
       - NET_RAW
       - SYS_NICE
+      - SETUID
+      - SETGID
+      - SETPCAP
+      - DAC_OVERRIDE
     security_opt:
       - no-new-privileges:true
     volumes:
@@ -21,12 +29,21 @@ services:
       - ./rules:/etc/suricata/rules:ro
       - suricata-logs:/var/log/suricata
       - suricata-run:/var/run/suricata
+    # The image's entrypoint chowns /etc/suricata under `set -e`, which fails on
+    # the read-only config and rules mounts (and without CAP_CHOWN), so the
+    # container exited before Suricata started. Run Suricata directly instead.
+    # The pidfile is removed first: after an unclean stop it names PID 1, which
+    # is the new Suricata itself, and Suricata would refuse to start.
+    entrypoint: ["/bin/sh", "-c", "rm -f /var/run/suricata/suricata.pid; exec /usr/bin/suricata \"$$@\"", "suricata"]
     command: >
       -c /etc/suricata/suricata.yaml
       -i ${SURICATA_INTERFACE:-eth0}
+      --user suricata --group suricata
+      --pidfile /var/run/suricata/suricata.pid
       --set vars.address-groups.HOME_NET=${HOME_NET:-[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12]}
     healthcheck:
-      test: ["CMD-SHELL", "test -f /var/run/suricata/suricata.pid && kill -0 $(cat /var/run/suricata/suricata.pid)"]
+      # /proc, not kill -0: the check runs as root without CAP_KILL, and Suricata runs as its own user
+      test: ["CMD-SHELL", "test -f /var/run/suricata/suricata.pid && test -d /proc/$(cat /var/run/suricata/suricata.pid)"]
       interval: 30s
       timeout: 10s
       retries: 3

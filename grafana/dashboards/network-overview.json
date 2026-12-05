@@ -98,7 +98,7 @@
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
         {
-          "expr": "_stream:{source=\"suricata\", event_type=\"alert\"} | stats by (signature) count() as hits | sort by (hits) desc | limit 20",
+          "expr": "_stream:{source=\"suricata\", event_type=\"alert\"} | stats by (alert.signature) count() as hits | sort by (hits) desc | limit 20",
           "refId": "A"
         }
       ]

@@ -69,7 +69,7 @@
       "gridPos": { "h": 10, "w": 12, "x": 12, "y": 12 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"alert\"} AND action:\"blocked\" | stats by (signature) count() as hits | sort by (hits) desc | limit 20", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"alert\"} AND action:\"blocked\" | stats by (alert.signature) count() as hits | sort by (hits) desc | limit 20", "refId": "A" }
       ]
     }
   ],
