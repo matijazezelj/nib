@@ -1,0 +1,60 @@
+# MCP Stack - read-only endpoint for AI agents (optional)
+#
+# NIB's own MCP server (mcp/server.py, stdlib Python) answers fixed, validated
+# queries over VictoriaLogs and CrowdSec's decisions. It is meant for hib's
+# trusted read-only MCP servers (https://github.com/matijazezelj/hib), which
+# call it from hib's daemon and guard every result before a model sees it.
+# Install with `make install-mcp`; `make mcp-config` prints the hib block.
+#
+# - Clients send "Authorization: Bearer <NIB_MCP_TOKEN>" (mcp/secrets/mcp.env).
+# - CrowdSec is read with a bouncer key of its own (nib-mcp), which can only
+#   read decisions (mcp/secrets/crowdsec.env).
+# - Published on loopback only; foreign Host headers and browser Origins are refused.
+
+name: nib-mcp
+
+services:
+  nib-mcp:
+    image: python:${NIB_MCP_PYTHON_VERSION:-3.13-alpine}
+    container_name: nib-mcp
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - path: ./secrets/mcp.env
+        required: false     # so `docker compose config` works before the first install
+      - path: ./secrets/crowdsec.env
+        required: false     # without it the decisions tool says CrowdSec is not configured
+    environment:
+      - NIB_LOGS_URL=http://nib-victorialogs:9428
+      - NIB_CROWDSEC_URL=http://nib-crowdsec:8080
+      - PRIVACY_MODE=${PRIVACY_MODE:-full}
+      - VICTORIALOGS_RETENTION=${VICTORIALOGS_RETENTION:-168h}
+      - NIB_MCP_ALLOWED_HOSTS=127.0.0.1:${NIB_MCP_PORT:-3031},localhost:${NIB_MCP_PORT:-3031}
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ./nibquery.py:/app/nibquery.py:ro
+    command: ["python3", "-I", "-B", "-u", "/app/server.py", "--listen", "0.0.0.0:8000"]
+    networks:
+      - nib-network
+    ports:
+      - "127.0.0.1:${NIB_MCP_PORT:-3031}:8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+
+networks:
+  nib-network:
+    external: true
