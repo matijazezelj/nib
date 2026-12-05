@@ -18,7 +18,9 @@ Network-based threat detection engine using deep packet inspection, protocol ana
 
 ## Network Capture
 
-Suricata runs with `network_mode: host` and captures traffic on the interface specified by `SURICATA_INTERFACE` (default: `eth0`). It requires `NET_ADMIN`, `NET_RAW`, and `SYS_NICE` capabilities.
+Suricata runs with `network_mode: host` and captures traffic on the interface specified by `SURICATA_INTERFACE` (default: `eth0`).
+
+The entrypoint is `/usr/bin/suricata` directly (the image's own entrypoint tries to `chown` the read-only mounts and fails, so the container never started). The container starts as root with `NET_ADMIN`, `NET_RAW`, `SYS_NICE`, `SETUID`, `SETGID`, `SETPCAP` and `DAC_OVERRIDE`, then Suricata drops to the `suricata` user with only `NET_ADMIN`, `NET_RAW` and `SYS_NICE`. It writes a pidfile (`/var/run/suricata/suricata.pid`) and the healthcheck tests `/proc/<pid>`.
 
 ## Logging
 
@@ -34,11 +36,12 @@ All events are written as EVE JSON to `/var/log/suricata/eve.json` inside the co
 | `tls` | TLS handshake with JA3/JA4 fingerprints |
 | `flow` | Network flow records |
 | `anomaly` | Protocol anomalies |
-| `files` | File extraction with hashes |
+| `fileinfo` | File metadata with hashes (config key `files`) |
 | `ssh` | SSH protocol metadata |
 | `smb` | SMB/CIFS protocol events |
 | `stats` | Engine performance statistics |
 
+Also enabled: `http2`, `smtp`, `nfs`, `tftp`, `ike`, `dcerpc`, `krb5`, `snmp`, `rfb`, `sip`, `dhcp`, `mqtt`, `pgsql`, `netflow`, `anomaly`.
 ## Rules
 
 ### ET Open Rules
@@ -77,10 +80,14 @@ make reload-rules
 
 Edit `config/suricata.yaml` for advanced tuning:
 
-- **HOME_NET**: Your internal network ranges (default: RFC1918)
+- **HOME_NET**: Set in `.env`, not in this file; compose passes it with `--set vars.address-groups.HOME_NET=...`
 - **Threading**: Auto-detected, override with `threading.detect-thread-ratio`
 - **Memory**: Tune `stream.memcap`, `flow.memcap` for your traffic volume
 - **App-layer**: Enable/disable protocol parsers
+
+After editing `config/suricata.yaml`, run `make install-suricata` (it copies the file to `active-suricata.yaml`). `make restart` alone does not pick up the change.
+
+Suppress or rate-limit noisy rules in `rules/threshold.config` (loaded via `threshold-file`), then run `make reload-rules`.
 
 ## TLS/JA3/JA4 Fingerprinting
 
@@ -90,7 +97,7 @@ Suricata extracts TLS fingerprints for every encrypted connection:
 - **JA3S**: Server TLS fingerprint
 - **JA4**: Next-generation TLS fingerprint (more granular)
 
-These appear in the `tls` EVE events and are indexed for dashboard queries.
+JA4 is enabled with `ja4-fingerprints: yes` under app-layer `tls` in `suricata.yaml`. These appear in the `tls` EVE events (`tls.ja3.hash`, `tls.ja4`) and are used by the TLS dashboard.
 
 ## Community ID
 
@@ -105,9 +112,9 @@ make status
 # View Suricata logs
 make logs-suricata
 
-# Check interface capture
-make shell-suricata
-suricatasc -c "iface-stat default"
+# Check packet capture and drops
+make capture-stats
+# (inside the container: suricatasc -c "iface-stat <your interface>")
 
 # Verify rules loaded
 suricatasc -c "ruleset-stats"

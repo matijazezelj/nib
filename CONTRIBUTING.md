@@ -5,10 +5,10 @@ Thanks for your interest in contributing to NIDS in a Box.
 ## Getting Started
 
 1. Fork the repository
-2. Clone your fork: `git clone https://github.com/matijazezelj/nib.git`
+2. Clone your fork: `git clone https://github.com/<your-user>/nib.git`
 3. Create a branch: `git checkout -b feature/your-feature`
 4. Make your changes
-5. Test: `make validate && make install && make health`
+5. Test: `make validate test-vector test-mcp test-bouncer` (Docker only, nothing installed), then `make install && make health` on a test host
 6. Commit and push
 7. Open a pull request
 
@@ -29,9 +29,10 @@ nib/
 ├── crowdsec/    - CrowdSec engine and bouncer config
 ├── storage/     - VictoriaLogs + Vector pipeline
 ├── grafana/     - Dashboards and provisioning
+├── mcp/         - Optional read-only MCP endpoint for hib
 ├── docs/        - Documentation
-├── scripts/     - Helper scripts
-└── examples/    - Example configurations
+├── scripts/     - Helper scripts (audit, router sync, advise, ask, tests)
+└── tests/       - EVE fixture, Vector and MCP tests
 ```
 
 ## Types of Contributions
@@ -48,8 +49,17 @@ nib/
 - Use VictoriaLogs datasource
 
 ### CrowdSec Scenarios
-- Custom scenarios go in `crowdsec/config/`
+- Not wired up yet: only `acquis.yaml` and `profiles.yaml` are copied into the
+  container (`make install-crowdsec`). A custom scenario needs a copy step for
+  `/etc/crowdsec/scenarios/` in that target too
 - Follow CrowdSec scenario format
+
+### Vector pipelines and dashboards
+- Run `make test-vector` after changing `storage/vector*.yaml`: it checks both
+  compile on the pinned Vector release and behave on real EVE events
+- Run `make test-mcp` after changing a dashboard query or `mcp/`: it runs every
+  dashboard query against the pinned VictoriaLogs release
+- Query the signature name as `alert.signature` (the sink moves `signature` into `_msg`)
 
 ### Documentation
 - Keep READMEs in each component directory

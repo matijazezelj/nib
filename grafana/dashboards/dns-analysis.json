@@ -13,7 +13,7 @@
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
         {
-          "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} | stats by (_time:1m) count() as queries",
+          "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} AND dns.type:=query | stats by (_time:1m) count() as queries",
           "refId": "A"
         }
       ],
@@ -29,7 +29,7 @@
       "gridPos": { "h": 4, "w": 8, "x": 0, "y": 8 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} | stats count() as total", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} AND dns.type:=query | stats count() as total", "refId": "A" }
       ]
     },
     {
@@ -38,7 +38,7 @@
       "gridPos": { "h": 4, "w": 8, "x": 8, "y": 8 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} | stats by (dns.query.rrname) count() as c | stats count() as unique_domains", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} AND dns.type:=query | stats by (dns.rrname) count() as c | stats count() as unique_domains", "refId": "A" }
       ]
     },
     {
@@ -47,7 +47,7 @@
       "gridPos": { "h": 4, "w": 8, "x": 16, "y": 8 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} | stats by (dns.query.rrtype) count() as hits | sort by (hits) desc", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} AND dns.type:=query | stats by (dns.rrtype) count() as hits | sort by (hits) desc", "refId": "A" }
       ]
     },
     {
@@ -56,7 +56,7 @@
       "gridPos": { "h": 10, "w": 12, "x": 0, "y": 12 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} | stats by (dns.query.rrname) count() as hits | sort by (hits) desc | limit 30", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} AND dns.type:=query | stats by (dns.rrname) count() as hits | sort by (hits) desc | limit 30", "refId": "A" }
       ]
     },
     {
@@ -65,7 +65,7 @@
       "gridPos": { "h": 10, "w": 12, "x": 12, "y": 12 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} | stats by (src_ip) count() as queries | sort by (queries) desc | limit 20", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} AND dns.type:=query | stats by (src_ip) count() as queries | sort by (queries) desc | limit 20", "refId": "A" }
       ]
     },
     {
@@ -74,7 +74,7 @@
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 22 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} AND \"NXDOMAIN\" | stats by (dns.query.rrname) count() as hits | sort by (hits) desc | limit 30", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"dns\"} AND dns.rcode:=NXDOMAIN | stats by (dns.rrname) count() as hits | sort by (hits) desc | limit 30", "refId": "A" }
       ]
     }
   ],

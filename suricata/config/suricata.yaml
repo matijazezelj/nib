@@ -83,7 +83,7 @@ outputs:
         - nfs
         - smb
         - tftp
-        - ikev2
+        - ike
         - dcerpc
         - krb5
         - snmp
@@ -161,6 +161,9 @@ rule-files:
   - suricata.rules
   - custom.rules
 
+# Suppressions and rate limits (suricata/rules/threshold.config)
+threshold-file: /etc/suricata/rules/threshold.config
+
 # Classification and reference
 classification-file: /etc/suricata/classification.config
 reference-config-file: /etc/suricata/reference.config
@@ -185,6 +188,7 @@ app-layer:
       detection-ports:
         dp: 443
       ja3-fingerprints: yes
+      ja4-fingerprints: yes
     dcerpc:
       enabled: yes
     ftp:

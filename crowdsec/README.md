@@ -6,8 +6,8 @@ Behavioral detection engine with automated blocking and community-shared threat 
 
 | Service | Image | Purpose |
 |---------|-------|---------|
-| nib-crowdsec | crowdsecurity/crowdsec:v1.6 | Security engine - parses logs, detects attacks |
-| nib-bouncer-firewall | crowdsecurity/crowdsec-firewall-bouncer-iptables | Blocks banned IPs via iptables |
+| nib-crowdsec | crowdsecurity/crowdsec:v1.6.11 | Security engine - parses logs, detects attacks |
+| nib-bouncer-firewall | nib/crowdsec-firewall-bouncer:v0.0.38 (built locally) | Blocks banned IPs via iptables/ipset |
 
 ## How It Works
 
@@ -34,6 +34,8 @@ Pre-installed collections:
 | `crowdsecurity/suricata` | Parse Suricata EVE alerts and detect attack patterns |
 | `crowdsecurity/iptables` | Parse iptables logs for scan/brute force detection |
 | `crowdsecurity/linux` | Parse syslog, auth.log for SSH brute force, etc. |
+
+The `iptables` and `linux` collections are installed but have nothing to read: only the `suricata-logs` volume is mounted and `acquis.yaml` only reads `eve.json`. To use them, mount the host logs into the CrowdSec container and add acquisition entries (see [Adding Log Sources](#adding-log-sources)).
 
 ## Community Threat Intelligence
 
@@ -63,9 +65,15 @@ Edit `config/profiles.yaml` to adjust ban durations:
 - Default: 4 hours for generic attacks
 - Suricata-triggered: 24 hours for IDS-detected attacks
 
+`acquis.yaml` and `profiles.yaml` are copied into the container by `make install-crowdsec` (`docker cp`); `make restart` does not re-copy them.
+
 ### Bouncer
 
 The firewall bouncer blocks at the iptables level with `DROP` action. Blocked packets are logged with prefix `NIB-BLOCKED:` for audit visibility.
+
+CrowdSec publishes no container image for the firewall bouncer, so NIB builds `nib/crowdsec-firewall-bouncer:v0.0.38` from `bouncer/Dockerfile` (official release binary, pinned version, SHA-256 checked, Alpine with iptables/ip6tables/ipset, nft backend). `make install-crowdsec` builds it. The bouncer key is generated into `.env` (`CROWDSEC_BOUNCER_KEY`) before CrowdSec starts, and CrowdSec registers it as bouncer `firewall` (`BOUNCER_KEY_firewall`).
+
+Rule layout: the chain `CROWDSEC_CHAIN` is jumped to from INPUT and FORWARD; it matches the ipset `crowdsec-blacklists-0` (IPv6: `crowdsec6-blacklists-*`) and goes to `CROWDSEC_LOG`, which logs `NIB-BLOCKED: ` and then drops. Stopping the bouncer removes all its rules and sets. `make test-bouncer` proves ban, unban and clean rollback in an isolated network namespace.
 
 ## Bouncer Modes
 
@@ -102,6 +110,8 @@ CrowdSec Engine (LAPI exposed on :8080)
 ### Securing Sensor Mode
 
 Sensor mode exposes the CrowdSec LAPI on the network. **Do not expose LAPI to the public internet.**
+
+The `.env.example` default `CROWDSEC_API_BIND=127.0.0.1` is loopback only: for remote bouncers to connect, change it to the LAN/management IP (or `0.0.0.0`).
 
 Choose a security posture:
 
@@ -183,6 +193,8 @@ make bouncer-status
 #### Option B: Router Sync Script
 
 For routers without native CrowdSec plugins. The sync script polls LAPI and pushes decisions to the router's REST API.
+
+Omada controllers are not a `ROUTER_TYPE`; they use a separate script: `make omada-sync`, `make omada-sync-dry-run` or `make omada-sync-daemon` (untested against a real controller; see [switch-mirroring](../docs/switch-mirroring.md)).
 
 ```bash
 # Configure in .env
@@ -462,7 +474,7 @@ make metrics
 
 ## Adding Log Sources
 
-Edit `config/acquis.yaml` to add more log sources:
+Edit `config/acquis.yaml` to add more log sources (the host path must also be mounted into the CrowdSec container; run `make install-crowdsec` to copy the file in):
 
 ```yaml
 # Example: also monitor auth.log
@@ -487,6 +499,7 @@ docker exec nib-crowdsec cscli alerts list
 # Check bouncer connection
 docker exec nib-crowdsec cscli bouncers list
 
-# Inspect iptables rules
-sudo iptables -L crowdsec-blacklists -n
+# Inspect iptables rules and the ban set
+sudo iptables -L CROWDSEC_CHAIN -n
+sudo ipset list crowdsec-blacklists-0
 ```

@@ -1,0 +1,52 @@
+# Isolated stack for make test-mcp: NIB's real Vector pipeline and MCP server on
+# the pinned images, fed with tests/fixtures/eve-sample.json, and a fake CrowdSec
+# LAPI. Own project, network and volumes; a running NIB is not touched.
+name: nib-mcp-test
+
+services:
+  victorialogs:
+    image: ${VL_IMAGE}
+    command: ["-storageDataPath=/data", "-retentionPeriod=168h", "-httpListenAddr=:9428"]
+    tmpfs: [/data]
+    networks: {t: {aliases: [nib-victorialogs]}}
+    ports: ["127.0.0.1::9428"]
+
+  vector:
+    image: ${VECTOR_IMAGE}
+    volumes:
+      - ${VECTOR_CONFIG}:/etc/vector/vector.yaml:ro
+      - ${WORK}/eve:/var/log/suricata:ro
+    tmpfs: [/var/lib/vector]
+    networks: [t]
+    depends_on: [victorialogs]
+
+  crowdsec:
+    image: ${PY_IMAGE}
+    command: ["python3", "-I", "/t/fake_lapi.py"]
+    volumes: ["${TESTS_DIR}/fake_lapi.py:/t/fake_lapi.py:ro"]
+    environment: [NIB_MCP_CROWDSEC_KEY=test-crowdsec-key]
+    networks: {t: {aliases: [nib-crowdsec]}}
+
+  mcp:
+    image: ${PY_IMAGE}
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - NIB_MCP_TOKEN=${NIB_MCP_TOKEN}
+      - NIB_MCP_CROWDSEC_KEY=test-crowdsec-key
+      - NIB_LOGS_URL=http://nib-victorialogs:9428
+      - NIB_CROWDSEC_URL=http://nib-crowdsec:8080
+      - PRIVACY_MODE=${PRIVACY_MODE:-full}
+      - VICTORIALOGS_RETENTION=168h
+      - NIB_MCP_ALLOWED_HOSTS=127.0.0.1:${MCP_PORT},localhost:${MCP_PORT}
+    volumes:
+      - ${MCP_DIR}/server.py:/app/server.py:ro
+      - ${MCP_DIR}/nibquery.py:/app/nibquery.py:ro
+    command: ["python3", "-I", "-B", "-u", "/app/server.py", "--listen", "0.0.0.0:8000"]
+    networks: [t]
+    ports: ["127.0.0.1:${MCP_PORT}:8000"]
+
+networks:
+  t: {}

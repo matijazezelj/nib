@@ -46,21 +46,22 @@
       ]
     },
     {
-      "title": "Self-Signed Certificates",
+      "title": "Server Certificates (issuer / subject)",
+      "description": "Recent TLS sessions that carried a server certificate. A row whose issuer equals its subject is self-signed.",
       "type": "table",
       "gridPos": { "h": 10, "w": 12, "x": 12, "y": 16 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"tls\"} AND tls.issuerdn:* AND tls.subject:* | sort by (_time) desc | limit 50", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"tls\"} AND tls.issuerdn:* AND tls.subject:* | fields _time, src_ip, dest_ip, tls.sni, tls.subject, tls.issuerdn, tls.notafter | sort by (_time) desc | limit 50", "refId": "A" }
       ]
     },
     {
-      "title": "Expired Certificates",
+      "title": "Top JA4 Fingerprints",
       "type": "table",
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 26 },
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "targets": [
-        { "expr": "_stream:{source=\"suricata\", event_type=\"tls\"} AND \"certificate has expired\" | sort by (_time) desc | limit 30", "refId": "A" }
+        { "expr": "_stream:{source=\"suricata\", event_type=\"tls\"} AND tls.ja4:* | stats by (tls.ja4) count() as hits | sort by (hits) desc | limit 20", "refId": "A" }
       ]
     }
   ],

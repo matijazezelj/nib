@@ -66,7 +66,7 @@ if [ -f "$NIB_DIR/.env" ]; then
 fi
 
 GRAFANA_PORT="${GRAFANA_PORT:-3001}"
-GRAFANA_BIND="${GRAFANA_BIND:-0.0.0.0}"
+GRAFANA_BIND="${GRAFANA_BIND:-127.0.0.1}"
 VICTORIALOGS_PORT="${VICTORIALOGS_PORT:-9428}"
 STORAGE_BIND="${STORAGE_BIND:-127.0.0.1}"
 CROWDSEC_API_PORT="${CROWDSEC_API_PORT:-8080}"
@@ -77,12 +77,13 @@ PRIVACY_MODE="${PRIVACY_MODE:-full}"
 # Expected security policy per container
 # Format: container|need_cap_drop_all|allowed_caps|need_no_new_priv|need_readonly|need_host_net
 POLICY="
-nib-suricata|yes|NET_ADMIN,NET_RAW,SYS_NICE|yes|no|yes
+nib-suricata|yes|NET_ADMIN,NET_RAW,SYS_NICE,SETUID,SETGID,SETPCAP,DAC_OVERRIDE|yes|no|yes
 nib-crowdsec|yes||yes|yes|no
 nib-bouncer-firewall|yes|NET_ADMIN,NET_RAW|yes|no|yes
 nib-victorialogs|yes||yes|yes|no
 nib-vector|yes||yes|yes|no
 nib-grafana|yes||yes|yes|no
+nib-mcp|yes||yes|yes|no
 "
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -92,7 +93,7 @@ nib-grafana|yes||yes|yes|no
 section_header "Network Exposure"
 
 check_port_binding() {
-  local port="$1" expected_bind="$2" label="$3"
+  local port="$1" expected_bind="$2" label="$3" var="$4"
   local listen_line
   listen_line=$(ss -tlnp 2>/dev/null | grep ":${port} " || netstat -tlnp 2>/dev/null | grep ":${port} " || echo "")
 
@@ -103,7 +104,7 @@ check_port_binding() {
 
   if echo "$listen_line" | grep -q "0\.0\.0\.0:${port} "; then
     if [ "$expected_bind" = "0.0.0.0" ]; then
-      record warn "network" "${label} (:${port})" "bound to 0.0.0.0 (matches config — restrict via ${label}_BIND if unintended)"
+      record warn "network" "${label} (:${port})" "bound to 0.0.0.0 (matches config — restrict via ${var} if unintended)"
     else
       record fail "network" "${label} (:${port})" "bound to 0.0.0.0 but config expects ${expected_bind}"
     fi
@@ -122,9 +123,10 @@ check_port_binding() {
   fi
 }
 
-check_port_binding "$GRAFANA_PORT" "$GRAFANA_BIND" "Grafana"
-check_port_binding "$VICTORIALOGS_PORT" "$STORAGE_BIND" "VictoriaLogs"
-check_port_binding "$CROWDSEC_API_PORT" "$CROWDSEC_API_BIND" "CrowdSec LAPI"
+check_port_binding "$GRAFANA_PORT" "$GRAFANA_BIND" "Grafana" GRAFANA_BIND
+check_port_binding "$VICTORIALOGS_PORT" "$STORAGE_BIND" "VictoriaLogs" STORAGE_BIND
+check_port_binding "$CROWDSEC_API_PORT" "$CROWDSEC_API_BIND" "CrowdSec LAPI" CROWDSEC_API_BIND
+check_port_binding "${NIB_MCP_PORT:-3031}" "127.0.0.1" "MCP endpoint" NIB_MCP_PORT
 
 # Sensor mode: LAPI on 0.0.0.0 is expected but needs explicit warning
 if [ "$BOUNCER_MODE" = "sensor" ]; then
@@ -277,10 +279,10 @@ fi
 # ── CrowdSec bouncer active check ──
 if container_running nib-bouncer-firewall; then
   if command -v iptables >/dev/null 2>&1; then
-    if sudo -n iptables -L crowdsec-blacklists -n >/dev/null 2>&1; then
-      record pass "runtime" "bouncer iptables chain" "crowdsec-blacklists chain exists"
+    if sudo -n iptables -L CROWDSEC_CHAIN -n >/dev/null 2>&1; then
+      record pass "runtime" "bouncer iptables chain" "CROWDSEC_CHAIN exists (bans: sudo ipset list crowdsec-blacklists-0)"
     else
-      record warn "runtime" "bouncer iptables chain" "crowdsec-blacklists chain not found (may need sudo or bouncer not yet initialized)"
+      record warn "runtime" "bouncer iptables chain" "CROWDSEC_CHAIN not found (may need sudo or bouncer not yet initialized)"
     fi
   else
     record skip "runtime" "bouncer iptables chain" "iptables not available on host"
@@ -291,7 +293,7 @@ fi
 
 # ── Suricata capture check ──
 if container_running nib-suricata; then
-  if docker exec nib-suricata test -f /var/run/suricata/suricata.pid 2>/dev/null; then
+  if docker exec nib-suricata sh -c 'test -d /proc/$(cat /var/run/suricata/suricata.pid)' 2>/dev/null; then
     record pass "runtime" "suricata process" "running (PID file exists)"
   else
     record fail "runtime" "suricata process" "PID file missing — capture may not be active"

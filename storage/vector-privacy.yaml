@@ -5,18 +5,19 @@
 # - All other event types (dns, http, tls, flow, fileinfo, etc.) are dropped
 # - Alert events keep: 5-tuple (src_ip, dest_ip, src_port, dest_port, proto),
 #   timestamp, signature ID/name, severity, category, action, community_id
-# - Alert events DROP: app-layer fields (alert.metadata.*, http.*, tls.*,
-#   dns.*, payload, payload_printable, packet)
+# - Alert events DROP everything else (allowlist in strip_applayer): app-layer
+#   objects (http, tls, dns, http2, smtp, ...), alert.metadata, flowbits,
+#   payload, payload_printable, packet
 #
 # NOTE: Suricata still logs ALL event types to EVE JSON (CrowdSec needs the
 # full stream for behavioral detection). This config only controls what
 # reaches VictoriaLogs/Grafana.
 #
 # DASHBOARD IMPACT:
-# - Network Security Overview: WORKS (uses alert data only)
+# - Network Security Overview: WORKS, except the DNS/TLS/HTTP count tiles (empty)
 # - DNS Analysis: EMPTY (dns events not shipped)
 # - TLS & Fingerprints: EMPTY (tls events not shipped)
-# - CrowdSec Decisions: WORKS (uses alert + stats data)
+# - CrowdSec Decisions: WORKS (uses alert data)
 
 data_dir: /var/lib/vector
 
@@ -37,22 +38,26 @@ transforms:
     source: |
       . = parse_json!(.message)
       .source = "suricata"
-      .event_type = .event_type ?? "unknown"
+      # `x ?? y` only catches errors, and a missing field is null, not an
+      # error: string()/to_string() turn null into an error so the default applies.
+      .event_type = string(.event_type) ?? "unknown"
 
-      # Normalize timestamp
-      .timestamp = .timestamp ?? now()
+      # Suricata writes "2026-12-05T22:23:40.120496+0000"; VictoriaLogs only
+      # accepts RFC 3339 ("...+00:00" / "Z") and drops anything else, so parse
+      # it here (Vector then sends RFC 3339). Missing or unparsable: now().
+      .timestamp = parse_timestamp(string(.timestamp) ?? "", "%Y-%m-%dT%H:%M:%S%.f%z") ?? now()
 
       # Extract key fields for labeling
       if .event_type == "alert" {
         .severity = to_string(.alert.severity) ?? "3"
-        .signature = .alert.signature ?? "unknown"
-        .category = .alert.category ?? "unknown"
-        .action = .alert.action ?? "unknown"
+        .signature = string(.alert.signature) ?? "unknown"
+        .category = string(.alert.category) ?? "unknown"
+        .action = string(.alert.action) ?? "unknown"
         .signature_id = to_string(.alert.signature_id) ?? "0"
       }
 
       # Add community ID as label if present
-      .community_id = .community_id ?? ""
+      .community_id = string(.community_id) ?? ""
 
   # Privacy filter: only allow alerts and stats through
   filter_privacy:
@@ -61,43 +66,49 @@ transforms:
       - parse_eve
     condition: .event_type == "alert" || .event_type == "stats"
 
-  # Strip app-layer fields from alerts to reduce data sensitivity
+  # Alerts keep only an allowlist of fields. Anything else Suricata adds
+  # (app-layer objects such as http, tls, dns, http2, quic, ike, smtp/email,
+  # fileinfo, flowbits metadata, payload, packet, and any type a future
+  # Suricata release adds) never reaches storage.
   strip_applayer:
     type: remap
     inputs:
       - filter_privacy
     source: |
       if .event_type == "alert" {
-        # Keep: 5-tuple, timestamp, signature info, community_id
-        # Drop: app-layer metadata, payload, packet data
-        del(.http)
-        del(.tls)
-        del(.dns)
-        del(.app_proto_orig)
-        del(.smtp)
-        del(.ssh)
-        del(.smb)
-        del(.nfs)
-        del(.ftp)
-        del(.ftp_data)
-        del(.pgsql)
-        del(.dcerpc)
-        del(.ikev2)
-        del(.krb5)
-        del(.mqtt)
-        del(.rfb)
-        del(.snmp)
-        del(.dhcp)
-        del(.sip)
-        del(.payload)
-        del(.payload_printable)
-        del(.packet)
-        del(.packet_info)
-
-        # Strip verbose metadata from alert sub-object but keep core fields
-        if exists(.alert.metadata) {
-          del(.alert.metadata)
+        alert = {}
+        if is_object(.alert) {
+          alert = compact({
+            "action": .alert.action,
+            "gid": .alert.gid,
+            "signature_id": .alert.signature_id,
+            "rev": .alert.rev,
+            "signature": .alert.signature,
+            "category": .alert.category,
+            "severity": .alert.severity
+          })
         }
+        . = compact({
+          "timestamp": .timestamp,
+          "flow_id": .flow_id,
+          "in_iface": .in_iface,
+          "event_type": .event_type,
+          "src_ip": .src_ip,
+          "src_port": .src_port,
+          "dest_ip": .dest_ip,
+          "dest_port": .dest_port,
+          "proto": .proto,
+          "app_proto": .app_proto,
+          "direction": .direction,
+          "community_id": .community_id,
+          "source": .source,
+          "severity": .severity,
+          "signature": .signature,
+          "category": .category,
+          "action": .action,
+          "signature_id": .signature_id,
+          "alert": alert
+        })
       }
 
   route_events:

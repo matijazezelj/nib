@@ -561,7 +561,7 @@ Examples:
                         help='Run continuously')
     parser.add_argument('--dry-run', action='store_true', 
                         help='Show what would be synced')
-    parser.add_argument('--interval', type=int, default=60, 
+    parser.add_argument('--interval', type=int, default=None, 
                         help='Sync interval in seconds (daemon mode)')
     parser.add_argument('--debug', action='store_true',
                         help='Enable debug logging')
@@ -581,7 +581,7 @@ Examples:
     omada_verify = os.environ.get('OMADA_VERIFY_SSL', 'false').lower() == 'true'
     
     group_name = os.environ.get('OMADA_GROUP_NAME', 'nib-blocklist')
-    sync_interval = int(os.environ.get('SYNC_INTERVAL', args.interval))
+    sync_interval = args.interval or int(os.environ.get('SYNC_INTERVAL', 60))  # --interval beats .env
     
     # Validate required config
     if not all([omada_url, omada_user, omada_pass]):
